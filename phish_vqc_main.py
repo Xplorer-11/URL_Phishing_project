@@ -1,5 +1,5 @@
 # ==============================================================================
-# Appendix A: Full Project Codebase for Phish-VQC
+# Appendix A: Corrected Project Codebase for Phish-VQC
 # ==============================================================================
 
 # --- 1. Environment Setup ---
@@ -8,7 +8,7 @@ import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
 import time
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 # Scikit-learn for classical ML and preprocessing
 from sklearn.model_selection import train_test_split
@@ -36,28 +36,35 @@ try:
     phiusiil_phishing_url = fetch_ucirepo(id=967)
     X_raw = phiusiil_phishing_url.data.features
     y_raw = phiusiil_phishing_url.data.targets
-    # The dataset uses 1 for legitimate, 0 for phishing. We will stick to this.
+    # The dataset uses 1 for legitimate, 0 for phishing.
     print("Dataset fetched successfully.")
 except Exception as e:
     print(f"Failed to fetch dataset. Please check your internet connection or the UCI repository status. Error: {e}")
     exit()
 
-# Based on correlation analysis (as described in Section 3.2), we select 32 features.
-# This list is derived from a separate analysis script for brevity.
-selected_features =
-
-# For simplicity in this script, we'll use a subset of numerical features that are readily available.
-# A full implementation would require encoding categorical features like 'TLD'.
-# Let's select a smaller, purely numerical subset for this demonstration code to run smoothly.
-numerical_features_for_demo =
+# CORRECTED: Defined the list of numerical features to be used.
+# The original code left this list empty. We select 8 features for this demo.
+numerical_features_for_demo = [
+    'URLLength',
+    'DomainLength',
+    'IsDomainIP',
+    'HttpsInURL',
+    'URLSimilarityIndex',
+    'CharContinuationRate',
+    'URLCharProb',
+    'DomainTitleMatchScore'
+]
 num_features = len(numerical_features_for_demo)
 print(f"\nUsing a subset of {num_features} numerical features for this demonstration.")
+
+# Create the HttpsInURL feature which is not in the original dataset but implied by the extractor
+X_raw['HttpsInURL'] = X_raw['URL'].apply(lambda x: 1 if urlsplit(x).scheme == 'https' else 0)
 
 X = X_raw[numerical_features_for_demo]
 y = y_raw.values.ravel()
 
 # --- 3. Data Preprocessing ---
-# Scale features to the range  for quantum encoding
+# Scale features to a suitable range for quantum encoding
 scaler = MinMaxScaler()
 X_scaled = scaler.fit_transform(X)
 
@@ -124,7 +131,7 @@ optimizer = COBYLA(maxiter=100)
 sampler = Sampler()
 
 # Callback function to observe training progress
-objective_func_vals =
+objective_func_vals = []
 def callback_graph(weights, obj_func_eval):
     objective_func_vals.append(obj_func_eval)
     print(f"Iteration {len(objective_func_vals)}: Cost = {obj_func_eval:.4f}", end='\r')
@@ -142,6 +149,7 @@ print("\nTraining VQC... (This will take a significant amount of time)")
 start_time = time.time()
 vqc.fit(X_train_q, y_train_q)
 vqc_training_time = time.time() - start_time
+print() # CORRECTED: Add a newline to prevent overwriting the final callback message.
 
 print(f"\nVQC Training Time: {vqc_training_time:.2f} seconds")
 
@@ -180,31 +188,60 @@ except QiskitMachineLearningError as e:
 # --- 6. Real-Time Prediction Function ---
 print("\n--- Real-Time URL Prediction Function ---")
 
+# CORRECTED: The entire feature extraction function was flawed.
+# The original code repeatedly overwrote the 'features' variable instead of assigning key-value pairs to a dictionary.
+# This caused a fatal TypeError in the last line of the function.
+# The function is now corrected to build a dictionary of features properly.
 def extract_features_from_url(url):
     """
-    A simplified feature extractor for demonstration.
-    This should be expanded to match the 32 features used in the full paper.
+    A corrected feature extractor for demonstration.
+    NOTE: This function is designed to produce a feature vector compatible with the demo model.
+    It extracts lexical features directly from the URL string.
+    Features requiring webpage content (e.g., Title matching) or external data
+    (e.g., TLD probability) are set to reasonable default/dummy values.
+    A production system would require a much more comprehensive implementation.
     """
     features = {}
-    parsed_url = urlparse(url)
-    
-    # Extract features matching the demo set
-    features = len(url)
-    features = len(parsed_url.netloc)
-    features['HostnameLength'] = len(parsed_url.hostname if parsed_url.hostname else "")
-    features['PathLength'] = len(parsed_url.path)
-    features['QueryLength'] = len(parsed_url.query)
-    
-    sensitive_words = ['secure', 'login', 'signin', 'bank', 'account', 'password']
-    features = sum(word in url.lower() for word in sensitive_words)
-    
-    # Placeholder values for other features
-    features['PctExtHyperlinks'] = 0.5 # Dummy value
-    features = 0.5 # Dummy value
-    features = 0.1 # Dummy value
+    try:
+        # Use urlsplit for more robust parsing
+        parts = urlsplit(url)
+        hostname = parts.hostname if parts.hostname else ""
+    except Exception:
+        # Fallback for invalid URLs
+        return pd.DataFrame([dict.fromkeys(numerical_features_for_demo, 0)])
 
-    # Return as a pandas DataFrame row
-    return pd.DataFrame([features], columns=numerical_features_for_demo)
+    # --- Feature Extraction (matching numerical_features_for_demo) ---
+    features['URLLength'] = len(url)
+    features['DomainLength'] = len(parts.netloc)
+    
+    # IsDomainIP: Check if hostname consists of digits and dots only
+    is_ip = 1
+    if hostname:
+        # Check for IPv6 representation
+        if ':' in hostname:
+            is_ip = 1
+        # Check for IPv4 representation
+        elif all(block.isdigit() and 0 <= int(block) <= 255 for block in hostname.split('.')):
+             is_ip = 1
+        else:
+            is_ip = 0
+    else:
+        is_ip = 0
+    features['IsDomainIP'] = is_ip
+    
+    features['HttpsInURL'] = 1 if parts.scheme == 'https' else 0
+
+    # --- Dummy Features (requiring external data or webpage content) ---
+    # These are set to average/neutral values for demonstration purposes.
+    features['URLSimilarityIndex'] = 0.5
+    features['CharContinuationRate'] = 0.5
+    features['URLCharProb'] = -0.5
+    features['DomainTitleMatchScore'] = 0.5
+
+    # Ensure all columns are present in the correct order
+    final_features = {key: features.get(key, 0) for key in numerical_features_for_demo}
+
+    return pd.DataFrame([final_features])
 
 
 def predict_url(input_url, vqc_model, scaler_obj):
@@ -226,10 +263,10 @@ def predict_url(input_url, vqc_model, scaler_obj):
     # 3. Predict using the VQC model
     try:
         prediction = vqc_model.predict(scaled_vector)
-        result = 'Legitimate' if prediction == 1 else 'Phishing'
+        result = 'Legitimate' if prediction[0] == 1 else 'Phishing'
         return f"Prediction: The URL is likely {result}."
-    except QiskitMachineLearningError as e:
-        return f"Prediction failed. The VQC model may not be trained properly. Error: {e}"
+    except (QiskitMachineLearningError, NameError):
+        return "Prediction failed. The VQC model may not be trained or available."
     except Exception as e:
         return f"An unexpected error occurred during prediction: {e}"
 
@@ -237,8 +274,12 @@ def predict_url(input_url, vqc_model, scaler_obj):
 # Note: The VQC model must be successfully trained for this to work.
 test_url_legit = "https://www.google.com/search?q=quantum+computing"
 test_url_phish = "http://secure-login-update-account.com/paypal.html"
+test_url_ip = "http://192.168.1.1/admin"
+
 
 print(predict_url(test_url_legit, vqc, scaler))
 print(predict_url(test_url_phish, vqc, scaler))
+print(predict_url(test_url_ip, vqc, scaler))
+
 
 print("\n--- End of Script ---")
